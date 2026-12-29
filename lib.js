@@ -169,3 +169,15 @@ export function cleanBackup(j){
     log:arr(j.log).filter(e=>day(e.date)).map(e=>({id:str(e.id,40),pin:str(e.pin,40),spot:str(e.spot,60),date:e.date,when:e.when==='pm'?'pm':'am',does:some(e.does),bucks:some(e.bucks),other:some(e.other),took:!!e.took,notes:str(e.notes,2000),wx:e.wx?{dir:num(e.wx.dir),mph:num(e.wx.mph),f:num(e.wx.f)}:null,stir:e.stir==null?null:num(e.stir)}))
   };
 }
+
+/* a land file: {app:'downwind',type:'land',land:[{name,kind,pts:[[lat,lng]]}]}, or plain GeoJSON shapes */
+export const isLand=j=>!!j&&((j.app==='downwind'&&j.type==='land')||j.type==='FeatureCollection'||j.type==='Feature');
+export function cleanLand(j){
+  if(j?.app==='downwind'&&j.type!=='land')throw Error('That is a backup, not a land file. Use Restore a backup.');
+  if(!isLand(j))throw Error('That is not a land file.');
+  const ok=q=>Array.isArray(q)&&Number.isFinite(q[0])&&Number.isFinite(q[1])&&Math.abs(q[0])<=90&&Math.abs(q[1])<=180,flip=r=>r.map(c=>[c[1],c[0]]);let l;
+  if(j.app)l=Array.isArray(j.land)?j.land:[];
+  else l=(j.features||[j]).flatMap(f=>{const g=f.geometry||{},n=f.properties?.name;return g.type==='Polygon'?[{name:n,pts:flip(g.coordinates[0])}]:g.type==='MultiPolygon'?g.coordinates.map(c=>({name:n,pts:flip(c[0])})):g.type==='LineString'?[{name:n,kind:'line',pts:flip(g.coordinates)}]:[]});
+  l=l.slice(0,50).map(s=>{let pts=(Array.isArray(s.pts)?s.pts:[]).filter(ok).slice(0,5000).map(q=>[q[0],q[1]]);const kind=s.kind==='line'?'line':'land',a=pts[0],z=pts.at(-1);if(kind==='land'&&pts.length>3&&a[0]===z[0]&&a[1]===z[1])pts=pts.slice(0,-1);return {name:String(s.name||'Our land').slice(0,60),kind,pts}}).filter(s=>s.pts.length>(s.kind==='line'?1:2));
+  if(!l.length)throw Error('That file has no land lines in it.');return l;
+}

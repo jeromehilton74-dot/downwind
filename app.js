@@ -10,7 +10,7 @@ const wd=d=>d.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'
 const DB=new Promise((ok,no)=>{const r=indexedDB.open('downwind',1);r.onupgradeneeded=()=>{r.result.createObjectStore('kv');r.result.createObjectStore('tiles')};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 const db=async(store,mode,f)=>{const d=await DB;return new Promise((ok,no)=>{const t=d.transaction(store,mode),q=f(t.objectStore(store));t.oncomplete=()=>ok(q?.result);t.onerror=t.onabort=()=>no(t.error)})};
 const get=(k,s='kv')=>db(s,'readonly',o=>o.get(k)),put=(k,v,s='kv')=>db(s,'readwrite',o=>o.put(v,k));
-const S={pins:[],shapes:[],log:[],set:{base:'air',contours:false,creeks:true,lines:true,scent:true,red:false},wx:null,view:null};
+const S={pins:[],shapes:[],log:[],set:{base:'air',contours:false,creeks:true,lines:true,owners:true,quarters:false,scent:true,red:false},wx:null,view:null};
 async function save(k){try{await put(k,S[k])}catch(e){toast('Your phone would not save that. Check free storage, then try again.');throw e}}
 
 /* ---------- small ui ---------- */
@@ -39,6 +39,7 @@ const spots=()=>S.pins.filter(SPOT);
 const pname=p=>p.name||(T[p.type]||T.other)[0];
 
 /* ---------- map ---------- */
+let saving=false;
 const HOME=[35.5,-97.5]; // middle of Oklahoma until they find themselves
 const map=L.map('map',{zoomControl:false,maxZoom:20,minZoom:5,tap:false}).setView(HOME,7);
 map.attributionControl.setPrefix('');
@@ -65,20 +66,20 @@ const Kept=L.GridLayer.extend({
   }});
 const lay=(k,o)=>{const l=new Kept({k,maxZoom:20,maxNativeZoom:16,attribution:'USGS, USDA',...o});l.on('tileunload',e=>e.tile.stop?.abort());return l};
 const LY={air:lay('air',{zIndex:1}),topo:lay('topo',{zIndex:1}),close:lay('close',{zIndex:2,minZoom:17,minNativeZoom:16}),contours:lay('contours',{zIndex:3,minZoom:14}),creeks:lay('creeks',{zIndex:4,minZoom:12})};
-LY.close.on('loading',()=>{$('#busy').hidden=false}).on('load',()=>{$('#busy').hidden=true});
-const G={lines:L.layerGroup(),shapes:L.layerGroup().addTo(map),scent:L.layerGroup().addTo(map),pins:L.layerGroup().addTo(map),me:L.layerGroup().addTo(map),trace:L.layerGroup().addTo(map)};
+LY.close.on('loading',()=>{$('#busy').hidden=saving}).on('load',()=>{$('#busy').hidden=true});
+const G={lines:L.layerGroup(),quarters:L.layerGroup().addTo(map),owners:L.layerGroup(),shapes:L.layerGroup().addTo(map),scent:L.layerGroup().addTo(map),pins:L.layerGroup().addTo(map),me:L.layerGroup().addTo(map),trace:L.layerGroup().addTo(map)};
 map.on('zoomend',()=>{if(map.getZoom()<17)$('#busy').hidden=true});
 const flip=(l,on)=>{if(on&&!map.hasLayer(l))map.addLayer(l);if(!on&&map.hasLayer(l))map.removeLayer(l)};
 function drawLayers(){
   const s=S.set;flip(LY.air,s.base==='air');flip(LY.close,s.base==='air');flip(LY.topo,s.base==='topo');if(s.base!=='air')$('#busy').hidden=true;
-  flip(LY.contours,s.contours&&s.base==='air');flip(LY.creeks,s.creeks&&s.base==='air');flip(G.lines,s.lines);flip(G.scent,s.scent);
-  document.documentElement.classList.toggle('red',s.red);drawLines();
+  flip(LY.contours,s.contours&&s.base==='air');flip(LY.creeks,s.creeks&&s.base==='air');flip(G.lines,s.lines);flip(G.owners,s.owners);flip(G.scent,s.scent);
+  document.documentElement.classList.toggle('red',s.red);drawLines();drawOwners();
 }
 $('#b-layers').onclick=()=>{
   const o=(k,t)=>`<button class="opt ${S.set[k]?'on':''}" data-k="${k}" aria-pressed="${!!S.set[k]}"><span>${t}</span><i></i></button>`;
   sheet('Map layers',`<div class="row" style="margin-top:0"><button class="btn ${S.set.base==='air'?'hot':''}" data-b="air">Aerial photo</button><button class="btn ${S.set.base==='topo'?'hot':''}" data-b="topo">Topo map</button></div>
-  ${o('creeks','Creeks and ponds')}${o('contours','Hill contours')}${o('lines','Section lines and numbers')}${o('scent','Scent cones')}${o('red','Red light, easy on night eyes')}
-  <p class="dim sm">Section lines are the survey grid, about a mile apart. They are not property lines.</p>`);
+  ${o('creeks','Creeks and ponds')}${o('contours','Hill contours')}${o('owners','Property lines and owners')}${o('lines','Section lines and numbers')}${o('quarters','Quarter and 40-acre lines')}${o('scent','Scent cones')}${o('red','Red light, easy on night eyes')}
+  <p class="dim sm"><b>Property lines</b> come from the county tax maps, by way of the state. Zoom in to see them. They need signal, and they won't settle a boundary with a neighbor.</p><p class="dim sm"><b>Section, quarter and 40-acre lines</b> are survey guides, not property lines. They can sit 50 feet or more off the real fence.</p>`);
 };
 $('#sheet-in').addEventListener('click',async e=>{
   const k=e.target.closest('[data-k]'),b=e.target.closest('[data-b]');
@@ -102,7 +103,51 @@ async function sections(x,y,z=13){
   }
   g.forEach(s=>secs.set(s.id,s));
 }
-function drawLines(){clearTimeout(lineT);lineT=setTimeout(async()=>{
+/* quarter-quarters: 40-acre survey squares, also the corners that tracing snaps to */
+const qqs=new Map(),qqAt=8e3;
+async function quarters(x,y,z=13){
+  const key=`qq/${x}/${y}`;let g=await get(key,'tiles').catch(()=>null);
+  if(!g){
+    const [n,w]=X.tileLL(z,x,y),[s,e]=X.tileLL(z,x+1,y+1);
+    const u=`https://gis.blm.gov/arcgis/rest/services/Cadastral/BLM_Natl_PLSS_CadNSDI/MapServer/3/query?geometry=${[w,s,e,n]}&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=OBJECTID,SECDIVLAB&returnGeometry=true&geometryPrecision=7&outSR=4326&f=geojson`;
+    const r=await fetch(u,{credentials:'omit',signal:AbortSignal.timeout(45000)});if(!r.ok)throw Error(r.status);const j=await r.json();
+    if(!Array.isArray(j.features))throw Error('no quarters');
+    g=j.features.filter(f=>f.geometry?.type==='Polygon').map(f=>({id:f.id??f.properties.OBJECTID,n:f.properties.SECDIVLAB,pts:f.geometry.coordinates[0].map(c=>[c[1],c[0]])}));
+    if(g.length)put(key,g,'tiles').catch(()=>{});
+  }
+  if(qqs.size>qqAt)qqs.clear();g.forEach(q=>qqs.set(q.id,q));
+}
+const near13=b=>{const q=[];for(let x=X.z2x(b.getWest(),13);x<=X.z2x(b.getEast(),13);x++)for(let y=X.z2y(b.getNorth(),13);y<=X.z2y(b.getSouth(),13);y++)q.push([x,y]);return q};
+let quarT;const quarOn=()=>(S.set.quarters||tracing)&&map.getZoom()>=15;
+function drawQuarters(){clearTimeout(quarT);quarT=setTimeout(async()=>{
+  if(!quarOn()){G.quarters.clearLayers();return}
+  await Promise.allSettled(near13(map.getBounds()).map(c=>quarters(...c)));
+  if(!quarOn())return;G.quarters.clearLayers();const b=map.getBounds();
+  for(const q of qqs.values()){const p=L.polygon(q.pts,{color:'#ffe27a',weight:1,opacity:.7,dashArray:'3 5',fill:false,interactive:false});if(p.getBounds().intersects(b))G.quarters.addLayer(p)}
+},250)}
+/* a tap close to a survey corner, or a corner of land already drawn, lands on it */
+function snap(ll){
+  if(map.getZoom()<15)return [ll.lat,ll.lng];
+  const at=map.latLngToContainerPoint(ll);let best=20,hit=null;
+  const lists=[...S.shapes.map(s=>s.pts),...[...qqs.values()].map(q=>q.pts),...[...secs.values()].map(q=>q.pts)],b=map.getBounds().pad(.1);
+  for(const l of lists)for(const p of l){if(!b.contains(p))continue;const d=at.distanceTo(map.latLngToContainerPoint(p));if(d<best){best=d;hit=p}}
+  return hit?[hit[0],hit[1]]:[ll.lat,ll.lng];
+}
+
+/* property lines and owner names: a picture from the state's public map service, viewed live and never saved */
+let ownT,ownPic=null,ownN=0;
+function drawOwners(){clearTimeout(ownT);ownT=setTimeout(()=>{
+  const z=map.getZoom(),me=++ownN,clear=()=>{G.owners.clearLayers();ownPic=null};
+  if(!S.set.owners||z<14||!navigator.onLine)return clear();
+  const m=map.getSize(),k=Math.min(2,devicePixelRatio||1),b=map.getBounds(),c=map.options.crs,sw=c.project(b.getSouthWest()),ne=c.project(b.getNorthEast());
+  const u='https://okmaps.org/geoserver/wms?'+new URLSearchParams({SERVICE:'WMS',VERSION:'1.1.1',REQUEST:'GetMap',LAYERS:'ogi_wms:Statewide_Parcels',STYLES:'',SRS:'EPSG:900913',BBOX:[sw.x,sw.y,ne.x,ne.y].map(v=>v.toFixed(2)).join(),WIDTH:Math.round(m.x*k),HEIGHT:Math.round(m.y*k),FORMAT:'image/png',TRANSPARENT:'TRUE',FORMAT_OPTIONS:`dpi:${Math.round(90*k)}`});
+  const pic=L.imageOverlay(u,b,{zIndex:5,opacity:0,interactive:false,attribution:'OKMaps'});
+  pic.on('load',()=>{if(me!==ownN){G.owners.removeLayer(pic);return}if(ownPic)G.owners.removeLayer(ownPic);ownPic=pic;pic.setOpacity(1)}).on('error',()=>G.owners.removeLayer(pic));
+  G.owners.addLayer(pic);
+},500)}
+addEventListener('online',()=>drawOwners());
+
+function drawLines(){drawQuarters();clearTimeout(lineT);lineT=setTimeout(async()=>{
   if(!S.set.lines||map.getZoom()<13){G.lines.clearLayers();return}
   const b=map.getBounds(),x0=X.z2x(b.getWest(),13),x1=X.z2x(b.getEast(),13),y0=X.z2y(b.getNorth(),13),y1=X.z2y(b.getSouth(),13),q=[];
   for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)q.push(sections(x,y));
@@ -113,13 +158,13 @@ function drawLines(){clearTimeout(lineT);lineT=setTimeout(async()=>{
     G.lines.addLayer(L.marker(p.getBounds().getCenter(),{interactive:false,keyboard:false,icon:L.divIcon({className:'seclab',html:esc(s.n)})}))}
 },250)}
 const inside=(ll,p)=>{let r=false;for(let i=0,j=p.length-1;i<p.length;j=i++){const [a,b]=p[i],[c,d]=p[j];if((a>ll.lat)!==(c>ll.lat)&&ll.lng<(d-b)*(ll.lat-a)/(c-a)+b)r=!r}return r};
-map.on('moveend',()=>{drawLines();S.view=[map.getCenter().lat,map.getCenter().lng,map.getZoom()];put('view',S.view).catch(()=>{})});
+map.on('moveend',()=>{drawLines();drawOwners();S.view=[map.getCenter().lat,map.getCenter().lng,map.getZoom()];put('view',S.view).catch(()=>{})});
 
 /* pins */
 function drawPins(){
   G.pins.clearLayers();
   for(const p of S.pins){const t=T[p.type]||T.other;
-    L.marker([p.lat,p.lng],{icon:L.divIcon({className:'',iconSize:[34,34],iconAnchor:[17,40],html:`<div class="pin" style="--c:${t[1]}">${ic(p.type)}</div><div class="pinlab">${esc(pname(p))}</div>`}),alt:pname(p)}).on('click',e=>{if(tracing){trace.push([e.latlng.lat,e.latlng.lng]);drawTrace()}else pinSheet(p)}).addTo(G.pins)}
+    L.marker([p.lat,p.lng],{icon:L.divIcon({className:'',iconSize:[34,34],iconAnchor:[17,40],html:`<div class="pin" style="--c:${t[1]}">${ic(p.type)}</div><div class="pinlab">${esc(pname(p))}</div>`}),alt:pname(p)}).on('click',e=>{if(tracing){trace.push(snap(e.latlng));drawTrace()}else pinSheet(p)}).addTo(G.pins)}
   drawScent();
 }
 function drawShapes(){G.shapes.clearLayers();for(const s of S.shapes)(s.kind==='line'?L.polyline(s.pts,{color:'#fff',weight:3,dashArray:'6 6'}):L.polygon(s.pts,{color:'#ff7a1f',weight:3,fillOpacity:.04})).on('click',e=>{if(tracing)return;L.DomEvent.stop(e);shapeSheet(s)}).addTo(G.shapes)}
@@ -154,12 +199,12 @@ $('#b-add').onclick=()=>{if(!aiming){setAim(true);toast('Move the map until the 
 let tapT;map.on('dblclick',()=>clearTimeout(tapT));
 map.on('click',e=>{
   clearTimeout(tapT);if(!tracing&&!aiming){tapT=setTimeout(()=>spotSheet(e),260);return}
-  if(tracing){trace.push([e.latlng.lat,e.latlng.lng]);drawTrace();return}
+  if(tracing){trace.push(snap(e.latlng));drawTrace();return}
   map.panTo(e.latlng);
 });
 function spotSheet(e){
   const s=[...secs.values()].find(s=>inside(e.latlng,s.pts)),tw=s&&X.township(s.pl);
-  sheet('This spot',`${tw?`<p>Section <b>${esc(s.n)}</b>, Township <b>${tw.t}</b>, Range <b>${tw.r}</b></p><label for="sp-co">County</label><input id="sp-co" type="text" maxlength="30" autocapitalize="words" value="${esc(S.set.county||'')}"><p class="dim sm">To see who owns it, open the county assessor's search, pick <b>S-T-R</b>, and enter those three.</p><div class="row"><a class="btn" id="sp-own" target="_blank" rel="noopener noreferrer">Owner search</a></div>`:'<p class="dim">Zoom in with section lines turned on to get the section, township and range for an owner search.</p>'}
+  sheet('This spot',`${tw?`<p>Section <b>${esc(s.n)}</b>, Township <b>${tw.t}</b>, Range <b>${tw.r}</b></p><label for="sp-co">County</label><input id="sp-co" type="text" maxlength="30" autocapitalize="words" value="${esc(S.set.county||'')}"><p class="dim sm">With property lines on, zoom in and the owner's name shows on the map. For more, open the county assessor's search, pick <b>S-T-R</b>, and enter those three.</p><div class="row"><a class="btn" id="sp-own" target="_blank" rel="noopener noreferrer">Owner search</a></div>`:'<p class="dim">Zoom in with section lines turned on to get the section, township and range for an owner search.</p>'}
   ${here?`<p>${X.feetText(X.dist(here,[e.latlng.lat,e.latlng.lng]))} from you</p>`:''}<div class="row"><button class="btn hot" id="sp-pin">Drop a pin here</button></div>`);
   if($('#sp-own')){const co=$('#sp-co'),go=$('#sp-own'),fix=()=>{const c=co.value.trim().replace(/\s+county$/i,'').replace(/[^A-Za-z ]/g,'');if(c)go.href='https://www.actdatascout.com/RealProperty/Oklahoma/'+encodeURIComponent(c);else go.removeAttribute('href');return c};
     fix();co.oninput=fix;co.onchange=()=>{S.set.county=fix();save('set')};go.onclick=()=>{if(!fix())toast('Type your county first.')}}
@@ -186,8 +231,12 @@ function drawTrace(){
   let m=0;trace.forEach((p,i)=>{if(i)m+=X.dist(trace[i-1],p)});
   $('#tr-out').textContent=!trace.length?'Tap the map to start':trace.length<3?X.feetText(m):`${X.feetText(m)}, ${X.acres(trace).toFixed(1)} acres`;
 }
-const setTrace=v=>{tracing=v;trace=[];setAim(false);$('#tracebar').hidden=!v;$('#windbar').hidden=v;$('#b-add').hidden=v;$('#b-trace').classList.toggle('on',v);drawTrace()};
-$('#b-trace').onclick=()=>setTrace(!tracing);$('#tr-undo').onclick=()=>{trace.pop();drawTrace()};$('#tr-stop').onclick=()=>setTrace(false);
+const setTrace=v=>{tracing=v;trace=[];setAim(false);$('#tracebar').hidden=!v;$('#windbar').hidden=v;$('#b-add').hidden=v;$('#b-trace').classList.toggle('on',v);drawTrace();drawQuarters()};
+$('#b-trace').onclick=()=>{
+  if(tracing||S.set.traced)return setTrace(!tracing);
+  sheet('Draw your land',`<p>This draws your own lines on the map: your property, a fence or a trail. They stay on this phone and show with no signal.</p><p>1. Zoom in and tap each corner, going around.</p><p>2. Tap close to a corner of the thin dashed 40-acre squares and your point jumps onto it.</p><p>3. Tap <b>Save</b>. It works out the acres.</p><div class="row"><button class="btn" id="tr-file">I have a land file</button><button class="btn hot" id="tr-go">Start</button></div>`);
+  $('#tr-go').onclick=()=>{S.set.traced=true;save('set');shut();setTrace(true);if(map.getZoom()<15)toast('Zoom in closer to see the 40-acre squares.')};$('#tr-file').onclick=landSheet;
+};$('#tr-undo').onclick=()=>{trace.pop();drawTrace()};$('#tr-stop').onclick=()=>setTrace(false);
 $('#tr-save').onclick=()=>{
   if(trace.length<2)return toast('Tap at least two points first.');
   const pts=trace.slice();
@@ -198,26 +247,38 @@ $('#tr-save').onclick=()=>{
 /* save an area for no signal */
 function wanted(b){
   const out=[],add=(k,z0,z1)=>{for(let z=z0;z<=z1;z++)for(let x=X.z2x(b.getWest(),z);x<=X.z2x(b.getEast(),z);x++)for(let y=X.z2y(b.getNorth(),z);y<=X.z2y(b.getSouth(),z);y++)out.push([k,z,x,y])};
-  add('air',12,16);add('topo',13,16);add('creeks',14,16);add('contours',15,16);add('close',16,16);return out;
+  add('air',12,16);add('topo',13,16);add('creeks',14,16);add('contours',15,16);add('close',16,16);
+  for(const [x,y] of near13(b))out.push(['sec',13,x,y],['qq',13,x,y]);return out;
 }
-let saving=false;
+const WAITS=[0,2000,5000,10000];
 $('#b-save').onclick=()=>{
   if(saving)return toast('Still saving the last area.');
   const b=map.getBounds(),w=wanted(b),mi=(map.distance(b.getSouthWest(),b.getSouthEast())/1609.344).toFixed(1);
   if(w.length>700)return sheet('Zoom in a little',`<p>This view is ${mi} miles wide. Zoom in until just your hunting ground shows, then tap save again.</p><div class="row"><button class="btn hot" data-close>OK</button></div>`);
-  sheet('Save for no signal',`<p>Keeps the aerial photo, topo, creeks and contours for what's on screen, about ${mi} miles wide.</p><p class="dim sm" id="sv-out">${w.length} map pieces. Keep the app open until it finishes.</p><div class="bar"><b id="sv-bar" style="width:0;background:var(--hot)"></b></div><div class="row"><button class="btn hot" id="sv-go">Save this area</button></div>`);
-  $('#sv-go').onclick=async()=>{
-    saving=true;$('#sv-go').disabled=true;$('#sv-go').textContent='Saving';let i=0,ok=0,bad=0,full=false;
-    const step=async()=>{while(i<w.length&&!full){const [k,z,x,y]=w[i++],key=`${k}/${z}/${x}/${y}`;
-      let blob=null;try{if(await get(key,'tiles')){ok++;continue}for(let n=0;n<2&&!blob;n++)blob=await getTile(k,z,x,y,AbortSignal.timeout(45000)).catch(()=>null)}catch{}
-      if(!blob)bad++;else try{await put(key,blob,'tiles');ok++}catch{full=true}
-      const o=$('#sv-out'),r=$('#sv-bar');if(o){o.textContent=`${ok} of ${w.length} saved${bad?`, ${bad} missed`:''}`;r.style.width=(ok+bad)/w.length*100+'%'}}};
-    await Promise.all([step(),step(),step(),step()]);
-    const q=[];for(let x=X.z2x(b.getWest(),13);x<=X.z2x(b.getEast(),13);x++)for(let y=X.z2y(b.getNorth(),13);y<=X.z2y(b.getSouth(),13);y++)q.push(sections(x,y));
-    bad+=(await Promise.allSettled(q)).filter(z=>z.status==='rejected').length;saving=false;Object.values(LY).forEach(l=>map.hasLayer(l)&&l.redraw());
-    const msg=full?'Your phone ran out of room for maps.':bad?`Saved ${ok}, missed ${bad}. Tap save again to fetch the rest.`:'Saved. This area works with no signal.';
-    if($('#sv-out')){$('#sv-out').textContent=msg;$('#sv-go').textContent='Done';$('#sv-go').disabled=false;$('#sv-go').onclick=shut}else toast(msg,6000);
+  sheet('Save for no signal',`<p>Keeps the aerial photo, topo, creeks, contours and survey lines for what's on screen, about ${mi} miles wide.</p><p class="dim sm">The state's property lines need signal. Your own land lines don't.</p><p class="dim sm" id="sv-out" role="status">${w.length} map pieces. Keep the app open until it finishes.</p><div class="bar"><b id="sv-bar" style="width:0;background:var(--hot)"></b></div><div class="row" id="sv-row"><button class="btn hot" id="sv-go">Save this area</button></div>`);
+  let left=w;
+  const run=async()=>{
+    saving=true;$('#busy').hidden=true;$('#sv-row').innerHTML='<button class="btn hot" disabled>Saving</button>';let full=false;
+    const say=t=>{const o=$('#sv-out'),r=$('#sv-bar');if(o){o.textContent=t;r.style.width=(w.length-left.length)/w.length*100+'%'}};
+    for(const wait of WAITS){
+      if(!left.length||full)break;
+      if(wait){say(`Fetching the last ${left.length} again`);await new Promise(r=>setTimeout(r,wait))}
+      const todo=left.slice();let i=0;
+      const step=async()=>{while(i<todo.length&&!full){const j=todo[i++],[k,z,x,y]=j,key=`${k}/${z}/${x}/${y}`;
+        try{
+          if(k==='sec')await sections(x,y);else if(k==='qq')await quarters(x,y);
+          else if(!await get(key,'tiles')){const blob=await getTile(k,z,x,y,AbortSignal.timeout(45000));try{await put(key,blob,'tiles')}catch{full=true;return}}
+          left=left.filter(q=>q!==j);
+        }catch{}
+        say(`${w.length-left.length} of ${w.length} saved`)}};
+      await Promise.all([step(),step(),step(),step()]);
+    }
+    saving=false;Object.values(LY).forEach(l=>map.hasLayer(l)&&l.redraw());drawLines();
+    const n=left.length,pcs=n===1?'1 piece':`${n} pieces`,msg=full?'Your phone ran out of room for maps.':!n?'Saved. This area works with no signal.':n<=w.length*.1?`This area works with no signal. ${pcs} of ${w.length} would not load, so you may see a blank or blurry square.`:`Saved ${w.length-n} of ${w.length}. The map service is slow right now, so try again in a few minutes.`;
+    if(!$('#sv-out'))return toast(msg,6000);
+    say(msg);$('#sv-row').innerHTML=(n?'<button class="btn" id="sv-again">Try again</button>':'')+'<button class="btn hot" data-close>Done</button>';if(n)$('#sv-again').onclick=run;
   };
+  $('#sv-go').onclick=run;
 };
 
 /* ---------- weather: National Weather Service ---------- */
@@ -356,10 +417,11 @@ function drawMore(){
   ${se.map(q=>`<div class="sea ${q.state}"><b>${q.n}</b><span>${D(q.a)} to ${D(q.b)}</span><span class="sm" style="grid-column:1/-1">${q.d}${q.state==='open'?`. ${q.left===0?'Last day':q.left+(q.left===1?' day left':' days left')}`:''}</span></div>`).join('')}
   <p class="dim sm">2026-27 dates, checked ${X.SEASONS.checked}. Antlerless limits change by zone. <a href="${X.SEASONS.url}" target="_blank" rel="noopener noreferrer">Wildlife Department deer page</a></p>
   <h2>Today's light</h2><div class="sun"><div><b>${tm(s.first)}</b>Legal light starts</div><div><b>${tm(s.last)}</b>Legal light ends</div><div><b>${tm(s.rise)}</b>Sunrise</div><div><b>${tm(s.set)}</b>Sunset</div><div><b>${tm(m.rise)}</b>Moonrise</div><div><b>${tm(m.set)}</b>Moonset</div></div><p class="dim">${m.name}, ${m.lit}% lit</p>
-  <h2>Your data</h2><p>Your pins, land and log are only on this phone. Nobody else can see them, and nobody can get them back if the phone is lost, so save a copy now and then.</p><div class="row"><button class="btn hot" id="bk-out">Back up</button><label class="btn" for="bk-in" style="margin:0">Restore</label><input id="bk-in" type="file" accept=".json,application/json" hidden></div>
+  <h2>Your land</h2><p>Have a file with your land lines in it? Add it here. It only adds lines.</p><div class="row"><button class="btn hot" id="ld-open">Add a land file</button></div>
+  <h2>Your data</h2><p>Your pins, land and log are only on this phone. Nobody else can see them, and nobody can get them back if the phone is lost, so save a copy now and then.</p><div class="row"><button class="btn" id="bk-out">Back up</button><label class="btn" for="bk-in" style="margin:0">Restore a backup</label><input id="bk-in" type="file" accept=".json,application/json" hidden></div>
   <p class="dim sm" id="room"></p>
-  <p class="dim sm">Maps: USGS and USDA. Survey grid: Bureau of Land Management. Forecast: National Weather Service. Asking them for a map or forecast shows them the area you're looking at, never your pins.</p>`;
-  $('#bk-out').onclick=backup;$('#bk-in').onchange=e=>e.target.files[0]&&restore(e.target.files[0]);
+  <p class="dim sm">Maps: USGS and USDA. Property lines: Oklahoma's OKMaps, from county tax maps. Survey grid: Bureau of Land Management. Forecast: National Weather Service. Asking them for a map or forecast shows them the area you're looking at, never your pins.</p>`;
+  $('#ld-open').onclick=landSheet;$('#bk-out').onclick=backup;$('#bk-in').onchange=e=>e.target.files[0]&&restore(e.target.files[0]);
   navigator.storage?.estimate?.().then(q=>{if($('#room'))$('#room').textContent=`Saved maps and data use ${Math.round((q.usage||0)/1e6)} MB on this phone.`}).catch(()=>{});
 }
 async function backup(){
@@ -367,8 +429,21 @@ async function backup(){
   try{if(navigator.canShare?.({files:[f]})){await navigator.share({files:[f]});return}}catch(e){if(e.name==='AbortError')return}
   const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);
 }
+/* a land file only adds lines. It never touches pins, sits or land already on the map */
+function landSheet(){
+  sheet('Add a land file',`<p>Adds land lines someone made for you. Your pins, log and other lines stay as they are.</p><div class="row"><label class="btn hot" for="ld-in" style="margin:0">Choose the file</label><input id="ld-in" type="file" accept=".json,.geojson,application/json,application/geo+json" hidden></div><label for="ld-txt">Or paste its text here</label><textarea id="ld-txt"></textarea><div class="row"><button class="btn" data-close>Cancel</button><button class="btn" id="ld-ok">Add pasted land</button></div>`);
+  $('#ld-in').onchange=async e=>{if(e.target.files[0])addLand(await e.target.files[0].text())};$('#ld-ok').onclick=()=>addLand($('#ld-txt').value);
+}
+async function addLand(t){
+  let got;try{got=X.cleanLand(JSON.parse(t.trim()))}catch(e){return toast(/^That/.test(e.message)?e.message:'That is not a land file. Choose the .json file you were sent.',6000)}
+  const same=(a,b)=>a.pts.length===b.pts.length&&a.pts.every((p,i)=>X.dist(p,b.pts[i])<.5),fresh=got.filter(g=>!S.shapes.some(s=>same(s,g)));
+  if(fresh.length){S.shapes=[...S.shapes,...fresh.map(g=>({id:uid(),...g}))];await save('shapes');drawShapes();keepHint()}
+  shut();$('nav [data-v=map]').click();map.fitBounds(L.latLngBounds(got.flatMap(g=>g.pts)),{padding:[30,30],maxZoom:17});
+  toast(fresh.length?`Added ${fresh.map(g=>g.name).join(' and ')}. Your pins and log are the same.`:'That land is already on your map.',6000);
+}
 async function restore(f){
-  try{const j=X.cleanBackup(JSON.parse(await f.text())),mix=(a,b)=>[...a.filter(p=>!b.some(q=>q.id===p.id)),...b];
+  try{const t=await f.text();if(X.isLand(JSON.parse(t)))return addLand(t);
+    const j=X.cleanBackup(JSON.parse(t)),mix=(a,b)=>[...a.filter(p=>!b.some(q=>q.id===p.id)),...b];
     for(const k of ['pins','shapes','log']){S[k]=mix(S[k],j[k]);await save(k)}
     drawPins();drawShapes();toast(`Restored ${j.pins.length} pins and ${j.log.length} sits`);
   }catch(e){toast(/Downwind/.test(e.message)?e.message:'That file could not be read.')}
