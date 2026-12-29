@@ -86,3 +86,9 @@ html.red #app,html.red #sheet-in,html.red #toast{filter:grayscale(1) brightness(
 .view .btn:not(.hot){background:var(--panel)}
 .sit>em small.good{color:var(--good)}.sit>em small.mid{color:var(--mid)}.sit>em small.bad{color:var(--bad)}
 #toast{bottom:auto;top:calc(var(--sat) + 14px);right:70px}
+.stir{display:block;width:100%;text-align:left;padding:0 0 8px}.stir p{margin:0}
+.bars{display:flex;gap:3px;height:88px;align-items:flex-end;margin-top:6px}.bars span{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end}
+.bars i{display:block;width:100%;border-radius:4px 4px 0 0;background:#6d7a63}.bars .top i{background:var(--ink)}.bars .gone{opacity:.35}
+.bars em{font:normal 13px/18px -apple-system,system-ui;color:var(--dim);height:18px;white-space:nowrap}.bars u{width:9px;height:9px;border-radius:50%;background:var(--line);margin-top:2px;flex:none}.bars u.good{background:var(--good)}.bars u.mid{background:var(--mid)}.bars u.bad{background:var(--bad)}
+.key{margin:12px 0 0;font-size:14px;color:var(--dim)}.key p{display:flex;gap:8px;align-items:baseline;margin:2px 0;flex-wrap:nowrap}.key b{color:var(--ink);flex:none}.key i{flex:none}.kb{width:10px;height:14px;border-radius:3px 3px 0 0;background:var(--ink);align-self:center}.kd{width:9px;height:9px;border-radius:50%;background:var(--good);align-self:center}
+.hh{display:grid;grid-template-columns:58px 38px 96px 1fr;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);align-items:baseline}.stv{font:600 20px/1 var(--head)}

@@ -1,4 +1,5 @@
 import * as X from './lib.js';
+import {hear} from './hear.js';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt()};`);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -248,6 +249,22 @@ map.on('zoomend',drawScent);
 const arrow=d=>`<svg viewBox="0 0 24 24" style="transform:rotate(${Math.round(d)}deg)" aria-hidden="true"><path d="M12 2v19M6 15l6 6 6-6"/></svg>`;
 const LV={good:'Good',mid:'Fair',bad:'Poor'};
 function windows(day,ll){const s=X.sunFor(day,...ll);return {s,am:[s.first,new Date(+s.rise+3*X.HOUR)],pm:[new Date(+s.set-3*X.HOUR),s.last]}}
+const hr=t=>new Date(t).toLocaleTimeString([],{hour:'numeric'}),span=(a,b)=>{const f=t=>{const d=new Date(Math.round(t/18e5)*18e5);return d.toLocaleTimeString([],d.getMinutes()?{hour:'numeric',minute:'2-digit'}:{hour:'numeric'})},p=f(a),q=f(b);return p.slice(-2)===q.slice(-2)?p.replace(/\s?[AP]M$/i,'')+' to '+q:p+' to '+q};
+const VR={good:0,mid:1,bad:2,na:3};
+const spotAt=h=>{let b=null;for(const p of spots()){const v=X.hourVerdict(h,p.deer);if(!b||VR[v]<VR[b.v])b={p,v}}return b};
+function strip(i,day,ll){
+  const hs=X.stirDay(day,...ll,S.wx?.h),runs=X.bestRuns(hs),now=Date.now(),live=runs.filter(q=>q.b>now),dots=spots().some(p=>p.deer?.length)&&hs.some(h=>h.h?.dir!=null),cd=X.colder(day,...ll,S.wx?.h);
+  return `<button class="stir" data-stir="${i}"><p><b>${live.length?`Most movement ${span(live[0].a,live[0].b)}`:'Best hours are past'}</b>${live[1]?`<span class="dim">, then ${span(live[1].a,live[1].b)}</span>`:''}</p>
+  <div class="bars" aria-hidden="true">${hs.map(h=>`<span class="${h.b<now?'gone':live.some(q=>h.a>=q.a&&h.b<=q.b)?'top':''}"><i style="height:${Math.round(h.v*.62)}px"></i><em>${new Date(h.t).getHours()%3?'':hr(h.t).replace(/\s?([AP])M/i,(m,c)=>c.toLowerCase())}</em>${dots?`<u class="${spotAt(h.h)?.v||'na'}"></u>`:''}</span>`).join('')}</div>
+  ${cd>=10?`<p class="dim sm">${Math.round(cd)}° colder than the day before</p>`:''}</button>`;
+}
+function stirSheet(i){
+  const n=new Date(),day=new Date(n.getFullYear(),n.getMonth(),n.getDate()+i,12),ll=wxPoint().map(Number),hs=X.stirDay(day,...ll,S.wx?.h);
+  sheet(`${wd(day)}, hour by hour`,`<div class="hh dim sm"><span>Hour</span><span>Stir</span><span>Wind</span><span>Best spot for the wind</span></div>${hs.map(h=>{const b=h.h?.dir!=null?spotAt(h.h):null;return `<div class="hh"><span>${hr(h.t)}</span><b class="stv">${X.five(h.v)}</b><span>${h.h?.dir!=null?`${X.dirName(h.h.dir)} ${Math.round(h.h.mph)}, ${Math.round(h.h.f)}°`:'no forecast'}</span><span class="${b?.v||''}">${b&&b.v!=='na'?b.v==='bad'?'Wrong wind everywhere':esc(pname(b.p)):''}</span></div>`}).join('')}
+  <h2>What Stir means</h2><p>An estimate of how many deer in 100 are up and moving that hour. It's built from GPS collar studies, not from your land, so trust your own log over it.</p>
+  <p>It uses the time of day, how cold it is and the rut. Evening and morning beat midday, cold gets deer up at midday, and heat slows the evening.</p>
+  <p class="dim sm">Left out: moon, air pressure, wind, rain and how sharp a cold front is. A study of 32 collared deer in Oklahoma found the moon did nothing and weather did little, and other studies disagree on wind and rain. That's why most days here look alike. Sources: Webb and others 2010 (Oklahoma), Goethlich, Auburn University (South Carolina), Oklahoma Wildlife Department for peak rut near November 15.</p>`);
+}
 function drawSits(){
   const v=$('#v-sits'),ll=wxPoint().map(Number),now=new Date(),w0=windows(now,ll);
   const lit=now>=w0.s.first&&now<=w0.s.last,mins=t=>{const m=Math.max(0,Math.round((t-now)/6e4));return m>=60?`${Math.floor(m/60)} h ${m%60} min`:`${m} min`};
@@ -256,58 +273,67 @@ function drawSits(){
   const st=spots(),set=st.filter(s=>s.deer?.length);
   if(!st.length)h+=`<div class="tip">Add your stands and blinds on the map, and say which way the deer come from. Then each sit below names the best spot for the wind.</div>`;
   else if(set.length<st.length)h+=`<div class="tip">${st.length-set.length} of your ${st.length} spots still ${st.length-set.length===1?'needs':'need'} the direction deer come from. Tap the pin on the map to add it.</div>`;
-  if(!S.wx)h+=`<p>${S.wxErr?'I can\'t reach the National Weather Service. The rest of the app still works.':'Loading the forecast.'}</p>${S.wxErr?'<button class="btn" id="wx-go">Try again</button>':''}`;
+  h+=`<div class="key"><p><i class="kb"></i><span><b>Stir</b>, the bars: how much deer should be moving. It's an estimate.</span></p>${set.length?'<p><i class="kd"></i><span><b>Dots</b>: how good the wind is at your best spot that hour</span></p>':''}</div>`;
+  if(!S.wx){h+=`<p>${S.wxErr?'I can\'t reach the National Weather Service. The rest of the app still works.':'Loading the forecast.'}</p>${S.wxErr?'<button class="btn" id="wx-go">Try again</button>':''}`;
+    for(let i=0;i<7;i++){const day=new Date(now.getFullYear(),now.getMonth(),now.getDate()+i,12);if(X.sunFor(day,...ll).last>now)h+=`<div class="day"><h3>${i===0?'Today':i===1?'Tomorrow':wd(day)}</h3>${strip(i,day,ll)}</div>`}}
   else{
     if(S.wxErr||S.wx.k!==wxPoint().join())h+=`<p class="mid sm">Showing the last forecast this phone got, ${esc(new Date(S.wx.got).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}))}.</p>`;
     for(let i=0;i<7;i++){
       const day=new Date(now.getFullYear(),now.getMonth(),now.getDate()+i,12),w=windows(day,ll);let rows='';
       for(const k of ['am','pm']){
         if(w[k][1]<now)continue;const hs=X.hoursIn(S.wx.h,...w[k]);if(hs.length<2)continue;
-        const rk=X.rankStands(hs,st),r=X.rateSit(hs,rk),best=rk.filter(q=>q.level!=='bad').slice(0,2);
-        rows+=`<button class="sit" data-day="${i}" data-w="${k}"><em>${k==='am'?'AM':'PM'}<small class="${r.level}">${LV[r.level]}</small></em>${arrow(r.dir)}<div><p><b>${X.dirName(r.dir)} ${Math.round(r.mph)} mph</b>, ${Math.round(r.f0)}° to ${Math.round(r.f1)}°</p>${best.length?`<p>Best: ${best.map(q=>esc(pname(q.s))).join(', then ')}</p>`:''}${r.why.length?`<p class="dim sm">${esc(r.why.join(', '))}</p>`:''}</div></button>`;
+        const rk=X.rankStands(hs,st),r=X.rateSit(hs,rk),best=rk.filter(q=>q.level!=='bad').slice(0,2),stv=X.stirOver(...w[k],...ll,S.wx.h),clash=rk.length&&!best.length&&stv>=55;
+        rows+=`<button class="sit" data-day="${i}" data-w="${k}"><em>${k==='am'?'AM':'PM'}<small class="${r.level}">${LV[r.level]}</small></em>${arrow(r.dir)}<div><p><b>${X.dirName(r.dir)} ${Math.round(r.mph)} mph</b>, ${Math.round(r.f0)}° to ${Math.round(r.f1)}°</p>${best.length?`<p>Best: ${best.map(q=>esc(pname(q.s))).join(', then ')}</p>`:''}${clash?'<p class="bad">Deer should be moving, but the wind is wrong for every spot.</p>':''}${r.why.length?`<p class="dim sm">${esc(r.why.join(', '))}</p>`:''}</div></button>`;
       }
-      if(rows)h+=`<div class="day"><h3>${i===0?'Today':i===1?'Tomorrow':wd(day)}<span>Sun ${tm(w.s.rise)} to ${tm(w.s.set)}</span></h3>${rows}</div>`;
+      if(w.s.last>now)h+=`<div class="day"><h3>${i===0?'Today':i===1?'Tomorrow':wd(day)}<span>Sun ${tm(w.s.rise)} to ${tm(w.s.set)}</span></h3>${strip(i,day,ll)}${rows}</div>`;
     }
-    h+=`<p class="dim sm">Ratings use wind, gusts, rain and your spots. Moon phase is left out because a Mississippi State study of 48 collared bucks found it made no real difference. Forecast: National Weather Service, ${esc(new Date(S.wx.made).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}))}.</p>`;
+    h+=`<p class="dim sm">Good, Fair and Poor rate the wind, gusts and rain for your spots. They say nothing about movement, that's the bars. Moon phase is in neither, because collar studies in Oklahoma and Mississippi found it made no real difference. Forecast: National Weather Service, ${esc(new Date(S.wx.made).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}))}.</p>`;
   }
   v.innerHTML=h;if($('#wx-go'))$('#wx-go').onclick=()=>loadWx(true);
+  v.querySelectorAll('.stir').forEach(b=>b.onclick=()=>stirSheet(+b.dataset.stir));
   v.querySelectorAll('.sit').forEach(b=>b.onclick=()=>sitSheet(+b.dataset.day,b.dataset.w));
 }
 function sitSheet(i,k){
   const n=new Date(),day=new Date(n.getFullYear(),n.getMonth(),n.getDate()+i,12),ll=wxPoint().map(Number),w=windows(day,ll)[k],hs=X.hoursIn(S.wx.h,...w),rk=X.rankStands(hs,spots());
-  const hr=t=>new Date(t).toLocaleTimeString([],{hour:'numeric'}).replace(/\s?[AP]M/i,'');
+  const hr0=t=>hr(t).replace(/\s?[AP]M/i,'');
   sheet(`${wd(day)}, ${k==='am'?'morning':'evening'}`,`<p class="dim">Legal light ${k==='am'?'starts '+tm(w[0]):'ends '+tm(w[1])}</p>
   ${hs.map(h=>`<p>${new Date(h.t).toLocaleTimeString([],{hour:'numeric'})}: ${X.dirName(h.dir)} ${Math.round(h.mph)} mph${h.gust>h.mph+3?`, gusts ${Math.round(h.gust)}`:''}, ${Math.round(h.f)}°${h.pop>=20?`, ${Math.round(h.pop)}% rain`:''}</p>`).join('')}
-  <h2>Your spots</h2>${rk.length?rk.map(q=>`<div class="stand"><b>${esc(pname(q.s))}</b><span class="${q.level}">${LV[q.level]}</span><div class="hrs">${q.hv.map((x,j)=>`<span class="${x}">${hr(hs[j].t)}</span>`).join('')}</div></div>`).join('')+'<p class="dim sm">Green: your scent blows clear of the deer. Yellow: close, or the wind is light. Red: it blows right to them.</p>':'<p class="dim">Add a stand or blind on the map, with the direction deer come from.</p>'}`);
+  <h2>Your spots</h2>${rk.length?rk.map(q=>`<div class="stand"><b>${esc(pname(q.s))}</b><span class="${q.level}">${LV[q.level]}</span><div class="hrs">${q.hv.map((x,j)=>`<span class="${x}">${hr0(hs[j].t)}</span>`).join('')}</div></div>`).join('')+'<p class="dim sm">Green: your scent blows clear of the deer. Yellow: close, or the wind is light. Red: it blows right to them.</p>':'<p class="dim">Add a stand or blind on the map, with the direction deer come from.</p>'}`);
 }
 
 /* ---------- log ---------- */
 function drawLog(){
-  const l=[...S.log].sort((a,b)=>b.date.localeCompare(a.date)||(b.when>a.when?1:-1)),nm=e=>{const p=S.pins.find(p=>p.id===e.pin);return p?pname(p):e.spot||'A spot'};
-  const by=f=>{const m={};for(const e of l){const k=f(e);if(k==null)continue;(m[k]??=[0,0]);m[k][0]++;m[k][1]+=e.does+e.bucks}return Object.entries(m).map(([k,[n,d]])=>({k,n,a:d/n})).sort((a,b)=>b.a-a.a)};
+  const l=[...S.log].sort((a,b)=>b.date.localeCompare(a.date)||(b.when>a.when?1:-1)),nm=e=>{const p=S.pins.find(p=>p.id===e.pin);return p?pname(p):e.spot||'Spot not set'},seen=e=>(e.does||0)+(e.bucks||0)+(e.other||0),told=e=>e.does!=null||e.bucks!=null||e.other!=null,cl=l.filter(told);
+  const by=f=>{const m={};for(const e of cl){const k=f(e);if(k==null)continue;(m[k]??=[0,0]);m[k][0]++;m[k][1]+=seen(e)}return Object.entries(m).map(([k,[n,d]])=>({k,n,a:d/n})).sort((a,b)=>b.a-a.a)};
   const bars=r=>{const mx=Math.max(...r.map(q=>q.a),1);return r.map(q=>`<div class="stat"><span>${esc(q.k)}</span><div class="t"><b style="width:${q.a/mx*100}%"></b></div><span>${q.a.toFixed(1)} <small class="dim">in ${q.n}</small></span></div>`).join('')};
-  const d=l.reduce((a,e)=>a+e.does+e.bucks,0);
+  const d=cl.reduce((a,e)=>a+seen(e),0),say=e=>{const o=[];if(e.bucks!=null)o.push(`${e.bucks} ${e.bucks===1?'buck':'bucks'}`);if(e.does!=null)o.push(`${e.does} ${e.does===1?'doe':'does'}`);if(e.other)o.push(`${e.other} more deer`);return o.join(', ')||'Deer count not set'};
   $('#v-log').innerHTML=`<h1>${l.length?`${d} deer in ${l.length} ${l.length===1?'sit':'sits'}`:'Hunt log'}</h1><p class="dim">${l.length?`${l.filter(e=>e.took).length} taken`:'Log each sit, even the empty ones. After a few, this shows which spots and winds pay off on your land.'}</p>
-  <div class="row"><button class="btn hot" id="lg-new">Log a sit</button></div>
-  ${l.length>1?`<h2>Deer per sit, by spot</h2>${bars(by(nm))}${l.some(e=>e.wx)?`<h2>Deer per sit, by wind</h2>${bars(by(e=>e.wx?X.dirName(e.wx.dir)+' wind':null))}`:''}`:''}
-  ${l.length?'<h2>Sits</h2>':''}${l.map(e=>`<button class="ent" data-e="${esc(e.id)}"><b>${esc(nm(e))}</b>${e.took?' <span class="good">took one</span>':''}<br><span class="dim">${wd(X.fromIso(e.date))}, ${e.when==='am'?'morning':'evening'}${e.wx?`, ${X.dirName(e.wx.dir)} ${Math.round(e.wx.mph)} mph, ${Math.round(e.wx.f)}°`:''}</span><br>${e.bucks} ${e.bucks===1?'buck':'bucks'}, ${e.does} ${e.does===1?'doe':'does'}${e.notes?`<br><span class="dim">${esc(e.notes)}</span>`:''}</button>`).join('')}`;
+  <label for="lg-say">What happened?</label><textarea id="lg-say" maxlength="2000" placeholder="Sat the creek stand this morning, saw two does and a small buck">${esc(S.draft||'')}</textarea>
+  <p class="dim sm">Tap the box, then the mic on your keyboard, and just say it. You check it before it saves.</p>
+  <div class="row" style="margin-top:10px"><button class="btn hot" id="lg-hear">Fill in my log</button><button class="btn" id="lg-new">By hand</button></div>
+  ${l.length>1?`<h2>Deer per sit, by spot</h2>${bars(by(e=>nm(e)==='Spot not set'?null:nm(e)))}${l.some(e=>e.wx)?`<h2>Deer per sit, by wind</h2>${bars(by(e=>e.wx?X.dirName(e.wx.dir)+' wind':null))}`:''}`:''}
+  ${cl.filter(e=>e.stir!=null).length>1?`<h2>Is Stir right on your land?</h2>${bars([['Stir under 55',0,55],['55 to 64',55,65],['65 and up',65,101]].map(([k,a,b])=>{const g=cl.filter(e=>e.stir!=null&&e.stir>=a&&e.stir<b);return g.length&&{k,n:g.length,a:g.reduce((s,e)=>s+seen(e),0)/g.length}}).filter(Boolean))}<p class="dim sm">Deer seen per sit at each score. If it works here, the bars grow as you go down. Give it 20 sits or so.</p>`:''}
+  ${l.length?'<h2>Sits</h2>':''}${l.map(e=>`<button class="ent" data-e="${esc(e.id)}"><b>${esc(nm(e))}</b>${e.took?' <span class="good">took one</span>':''}<br><span class="dim">${wd(X.fromIso(e.date))}, ${e.when==='am'?'morning':'evening'}${e.wx?`, ${X.dirName(e.wx.dir)} ${Math.round(e.wx.mph)} mph, ${Math.round(e.wx.f)}°`:''}${e.stir!=null?`, Stir ${X.five(e.stir)}`:''}</span><br>${say(e)}${e.notes?`<br><span class="dim">${esc(e.notes)}</span>`:''}</button>`).join('')}`;
+  $('#lg-say').oninput=e=>{S.draft=e.target.value;put('draft',S.draft).catch(()=>{})};
+  $('#lg-hear').onclick=()=>{const t=$('#lg-say').value.trim();if(!t)return toast('Say or type what happened first.');$('#lg-say').blur();const h=hear(t,spots());logSheet({...h,pin:h.pin||'',date:h.date?X.iso(h.date):'',when:h.when||'',said:true})};
   $('#lg-new').onclick=()=>logSheet({});$$('.ent').forEach(b=>b.onclick=()=>logSheet(S.log.find(e=>e.id===b.dataset.e)));
 }
 function logSheet(e){
-  const fresh=!e.id,n=new Date(),d={id:uid(),pin:spots()[0]?.id||'',spot:'',date:X.iso(n),when:n.getHours()<12?'am':'pm',does:0,bucks:0,took:false,notes:'',wx:null,...e};
+  const fresh=!e.id,n=new Date(),d={id:uid(),pin:spots()[0]?.id||'',spot:'',date:X.iso(n),when:n.getHours()<12?'am':'pm',does:0,bucks:0,other:0,took:false,notes:'',wx:null,...e},said=d.said,ask=d.ask||[];delete d.said;delete d.ask;if(e.id)d.id=e.id;d.other??=e.id?0:null;const n0=v=>v==null?'?':v;
   const o=spots().map(p=>`<option value="${esc(p.id)}" ${p.id===d.pin?'selected':''}>${esc(pname(p))}</option>`).join('');
-  sheet(fresh?'Log a sit':'Edit sit',`<label for="l-pin">Spot</label><select id="l-pin">${o}<option value="" ${S.pins.some(p=>p.id===d.pin)?'':'selected'}>${esc(d.spot||'Somewhere else')}</option></select>
-  <div class="two"><div><label for="l-date">Date</label><input id="l-date" type="date" value="${d.date}" max="${X.iso(n)}"></div><div><label for="l-when">Sit</label><select id="l-when"><option value="am" ${d.when==='am'?'selected':''}>Morning</option><option value="pm" ${d.when==='pm'?'selected':''}>Evening</option></select></div>
-  ${['bucks','does'].map(k=>`<div><label>${k==='bucks'?'Bucks seen':'Does seen'}</label><div class="step"><button data-s="${k}" data-n="-1" aria-label="One less">−</button><output id="o-${k}">${d[k]}</output><button data-s="${k}" data-n="1" aria-label="One more">+</button></div></div>`).join('')}</div>
+  sheet(said?'Check this':fresh?'Log a sit':'Edit sit',`${said?ask.length?`<div class="tip" style="background:var(--bg)"><b class="mid">I left these blank</b><br>${ask.map(esc).join('<br>')}</div>`:'<p class="dim">Fix anything I got wrong, then save.</p>':''}<label for="l-pin">Spot</label><select id="l-pin">${o}<option value="" ${S.pins.some(p=>p.id===d.pin)?'':'selected'}>${esc(d.spot||(said?'Pick a spot':'Somewhere else'))}</option></select>
+  <div class="two"><div><label for="l-date">Date</label><input id="l-date" type="date" value="${d.date}" max="${X.iso(n)}"></div><div><label for="l-when">Sit</label><select id="l-when">${d.when?'':'<option value="" selected>Pick one</option>'}<option value="am" ${d.when==='am'?'selected':''}>Morning</option><option value="pm" ${d.when==='pm'?'selected':''}>Evening</option></select></div>
+  ${['bucks','does','other'].map(k=>`<div><label>${{bucks:'Bucks seen',does:'Does seen',other:'Other deer'}[k]}</label><div class="step"><button data-s="${k}" data-n="-1" aria-label="One less">−</button><output id="o-${k}">${n0(d[k])}</output><button data-s="${k}" data-n="1" aria-label="One more">+</button></div></div>`).join('')}</div>
   <button class="opt ${d.took?'on':''}" id="l-took" aria-pressed="${d.took}"><span>Took a deer</span><i></i></button><p class="dim sm" id="l-chk" ${d.took?'':'hidden'}>Report it to the Wildlife Department within 24 hours of leaving the hunt area.</p>
   <label for="l-notes">Notes</label><textarea id="l-notes" maxlength="2000">${esc(d.notes)}</textarea>
   <div class="row">${fresh?'':'<button class="btn del" id="l-del">Delete</button>'}<button class="btn hot" id="l-ok">Save</button></div>`);
-  $$('[data-s]').forEach(b=>b.onclick=()=>{const k=b.dataset.s;d[k]=Math.max(0,d[k]+ +b.dataset.n);$('#o-'+k).textContent=d[k]});
+  $$('[data-s]').forEach(b=>b.onclick=()=>{const k=b.dataset.s;d[k]=Math.max(0,(d[k]||0)+ +b.dataset.n);$('#o-'+k).textContent=d[k]});
   $('#l-took').onclick=x=>{d.took=!d.took;x.currentTarget.classList.toggle('on',d.took);x.currentTarget.setAttribute('aria-pressed',d.took);$('#l-chk').hidden=!d.took};
   $('#l-ok').onclick=async()=>{
+    if(!$('#l-date').value||!$('#l-when').value)return toast(!$('#l-date').value?'Pick the day first.':'Pick morning or evening first.');
     const was=d.date+d.when;d.pin=$('#l-pin').value;const p=S.pins.find(p=>p.id===d.pin);if(p)d.spot=pname(p);d.date=$('#l-date').value||d.date;d.when=$('#l-when').value;d.notes=$('#l-notes').value.trim();
-    if(!d.wx||was!==d.date+d.when){const w=windows(X.fromIso(d.date),wxPoint().map(Number))[d.when],hs=S.wx?X.hoursIn(S.wx.h,...w):[];d.wx=hs.length?{dir:X.meanDir(hs),mph:hs.reduce((a,h)=>a+h.mph,0)/hs.length,f:hs.reduce((a,h)=>a+h.f,0)/hs.length}:null}
-    S.log=[...S.log.filter(q=>q.id!==d.id),d];await save('log');shut();drawLog();toast('Logged');
+    if(!d.wx||d.stir==null||was!==d.date+d.when){const ll=wxPoint().map(Number),w=windows(X.fromIso(d.date),ll)[d.when],hs=S.wx?X.hoursIn(S.wx.h,...w):[];d.wx=hs.length?{dir:X.meanDir(hs),mph:hs.reduce((a,h)=>a+h.mph,0)/hs.length,f:hs.reduce((a,h)=>a+h.f,0)/hs.length}:null;d.stir=X.stirOver(...w,...ll,S.wx?.h)}
+    S.log=[...S.log.filter(q=>q.id!==d.id),d];await save('log');if(said){S.draft='';put('draft','').catch(()=>{})}shut();drawLog();toast('Logged');
   };
   if($('#l-del'))$('#l-del').onclick=async()=>{S.log=S.log.filter(q=>q.id!==d.id);await save('log');shut();drawLog()};
 }
@@ -344,7 +370,7 @@ const views={map:()=>map.invalidateSize(),sits:()=>{drawSits();loadWx()},log:dra
 $$('nav button').forEach(b=>b.onclick=()=>{$$('nav button').forEach(q=>q.classList.toggle('on',q===b));$$('.view').forEach(q=>q.classList.toggle('on',q.id==='v-'+b.dataset.v));views[b.dataset.v]()});
 const home=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
 function keepHint(){navigator.storage?.persist?.().catch(()=>{})}
-for(const k of ['pins','shapes','log','set','wx','view']){const v=await get(k).catch(()=>null);if(v)S[k]=k==='set'?{...S.set,...v}:v}
+for(const k of ['pins','shapes','log','set','wx','view','draft']){const v=await get(k).catch(()=>null);if(v)S[k]=k==='set'?{...S.set,...v}:v}
 if(S.view)map.setView([S.view[0],S.view[1]],S.view[2]);
 drawLayers();drawPins();drawShapes();setWind();loadWx();
 setInterval(()=>{setWind();if($('#v-sits').classList.contains('on'))drawSits()},6e4);

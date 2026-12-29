@@ -75,6 +75,55 @@ export function rateSit(hs,ranked){
   return {level:['good','mid','bad'][lvl],why,mph,gust,pop,dir:meanDir(hs),f0:hs[0].f,f1:hs.at(-1).f};
 }
 
+/* Stir: an estimate of how many deer in 100 are up and moving in an hour of legal light.
+   Base rates and temperature curves: Goethlich, Auburn University thesis (collared deer, South Carolina):
+   active 65% around sunrise, 78% around sunset, 26% midday; breeding 57%, before it 47%, after it 52%.
+   Midday activity climbs as it gets colder. Evening activity drops off in heat.
+   Webb and others 2010 (32 collared deer in Oklahoma): dawn and dusk rule, bucks move about 20% more in the rut,
+   moon does nothing, weather does little. Peak breeding near Nov 15: Oklahoma Wildlife Department.
+   Left out on purpose because studies disagree or found nothing: moon, pressure, rain, wind, size of a cold front. */
+const lg=p=>Math.log(p/(1-p)),un=x=>1/(1+Math.exp(-x)),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+export function rutAdj(d){
+  const y=d.getMonth()<6?d.getFullYear()-1:d.getFullYear(),n=(d-new Date(y,10,15,12))/864e5; // days from Nov 15
+  if(d.getMonth()>=1&&d.getMonth()<8)return 0;
+  const pts=[[-21,-.2],[-7,.2],[7,.2],[20,0]];
+  if(n<=-21)return -.2;if(n>=20)return 0;
+  for(let i=1;i<pts.length;i++)if(n<=pts[i][0]){const [a,u]=pts[i-1],[b,v]=pts[i];return u+(v-u)*(n-a)/(b-a)}
+}
+const lap=(a,b,c,d)=>Math.max(0,Math.min(b,d)-Math.max(a,c));
+export function stirAt(a,b,sun,f){             // a..b in ms, f in Fahrenheit or null
+  const w=1.5*HOUR,len=b-a,m=lap(a,b,+sun.rise-w,+sun.rise+w)/len,e=lap(a,b,+sun.set-w,+sun.set+w)/len,day=Math.max(0,1-m-e);
+  const c=f==null?null:clamp((f-32)*5/9,-5,32),hot=c==null?0:-.1*Math.max(0,c-21),cold=c==null?0:.05*(20-c),r=rutAdj(new Date(a));
+  return 100*(m*un(lg(.65)+hot+r)+e*un(lg(.78)+hot+r)+day*un(lg(.26)+cold+r));
+}
+export const five=v=>Math.round(v/5)*5;
+export function stirDay(day,lat,lng,wx){       // one entry per clock hour of legal light
+  const sun=sunFor(day,lat,lng),r=[];
+  for(let t=Math.floor(+sun.first/HOUR)*HOUR;t<+sun.last;t+=HOUR){
+    const a=Math.max(t,+sun.first),b=Math.min(t+HOUR,+sun.last);if(b-a<10*6e4)continue;
+    r.push({t,a,b,v:stirAt(a,b,sun,wx?.[t/HOUR]?.f),h:wx?.[t/HOUR]});
+  }
+  return r;
+}
+export function bestRuns(hs){                  // best stretch before noon and after
+  const out=[];
+  for(const half of [hs.filter(h=>new Date(h.t).getHours()<12),hs.filter(h=>new Date(h.t).getHours()>=12)]){
+    if(!half.length)continue;const mx=Math.max(...half.map(h=>h.v)),i=half.findIndex(h=>h.v===mx);let a=i,b=i;
+    while(a>0&&half[a-1].v>=mx-6)a--;while(b<half.length-1&&half[b+1].v>=mx-6)b++;
+    out.push({a:half[a].a,b:half[b].b,v:mx});
+  }
+  return out.sort((x,y)=>y.v-x.v);
+}
+export function stirOver(a,b,lat,lng,wx){      // average over a sit
+  const hs=stirDay(new Date(a),lat,lng,wx).filter(h=>lap(h.a,h.b,+a,+b)>0);let s=0,n=0;
+  for(const h of hs){const w=lap(h.a,h.b,+a,+b);s+=h.v*w;n+=w}
+  return n?s/n:null;
+}
+export function colder(day,lat,lng,wx){        // degrees colder than the day before, daylight average
+  const avg=d=>{const v=stirDay(d,lat,lng,wx).map(h=>h.h?.f).filter(f=>f!=null);return v.length>=6?v.reduce((a,b)=>a+b)/v.length:null};
+  const a=avg(new Date(day.getFullYear(),day.getMonth(),day.getDate()-1,12)),b=avg(day);return a==null||b==null?null:a-b;
+}
+
 // "OK170090N0060E0" -> {t:'9N',r:'6E'}
 export function township(id){
   const m=/^[A-Z]{2}\d{2}(\d{3})\d([NS])(\d{3})\d([EW])/.exec(id||'');
@@ -112,11 +161,11 @@ export function seasonState(today){const t=iso(today);return SEASONS.list.map(s=
 
 export function cleanBackup(j){
   if(!j||j.app!=='downwind')throw Error('That file is not a Downwind backup.');
-  const str=(v,n)=>String(v??'').slice(0,n),num=v=>Number.isFinite(+v)?+v:0,ok=(a,b)=>Math.abs(a)<=90&&Math.abs(b)<=180;
+  const str=(v,n)=>String(v??'').slice(0,n),num=v=>Number.isFinite(+v)?+v:0,some=v=>v==null?null:num(v),ok=(a,b)=>Math.abs(a)<=90&&Math.abs(b)<=180;
   const arr=v=>Array.isArray(v)?v:[],day=v=>/^\d{4}-\d\d-\d\d$/.test(v)?v:null;
   return {
     pins:arr(j.pins).filter(p=>ok(+p.lat,+p.lng)).map(p=>({id:str(p.id,40),type:str(p.type,20),name:str(p.name,60),notes:str(p.notes,2000),lat:+p.lat,lng:+p.lng,deer:arr(p.deer).filter(d=>DIRS.includes(d))})),
     shapes:arr(j.shapes).map(s=>({id:str(s.id,40),name:str(s.name,60),kind:s.kind==='line'?'line':'land',pts:arr(s.pts).filter(q=>Array.isArray(q)&&ok(+q[0],+q[1])).map(q=>[+q[0],+q[1]])})).filter(s=>s.pts.length>1),
-    log:arr(j.log).filter(e=>day(e.date)).map(e=>({id:str(e.id,40),pin:str(e.pin,40),spot:str(e.spot,60),date:e.date,when:e.when==='pm'?'pm':'am',does:num(e.does),bucks:num(e.bucks),took:!!e.took,notes:str(e.notes,2000),wx:e.wx&&{dir:num(e.wx.dir),mph:num(e.wx.mph),f:num(e.wx.f)}}))
+    log:arr(j.log).filter(e=>day(e.date)).map(e=>({id:str(e.id,40),pin:str(e.pin,40),spot:str(e.spot,60),date:e.date,when:e.when==='pm'?'pm':'am',does:some(e.does),bucks:some(e.bucks),other:some(e.other),took:!!e.took,notes:str(e.notes,2000),wx:e.wx?{dir:num(e.wx.dir),mph:num(e.wx.mph),f:num(e.wx.f)}:null,stir:e.stir==null?null:num(e.stir)}))
   };
 }
