@@ -1,6 +1,6 @@
 // Turns "sat the creek stand this morning, saw two does" into a log entry. Plain rules, runs on the phone, sends nothing.
 // Anything not said, or not clear, stays null and is listed in `ask`.
-const NUM={zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30};
+export const NUM={zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30};
 const DAYS=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
 const MON=['january','february','march','april','may','june','july','august','september','october','november','december'];
 const set=s=>new Set(s.split(' '));
@@ -84,7 +84,7 @@ function count(w,ask){
   return n;
 }
 
-function when(w,now){
+export function when(w,now){
   const s=' '+w.filter(x=>!punct(x)).join(' ')+' ';let d=null;const day=k=>new Date(now.getFullYear(),now.getMonth(),now.getDate()+k,12),has=r=>r.test(s);
   const found=[];const put=x=>{if(x&&+x<=+day(0)+6e4)found.push(+x);else if(x)found.push(null)};
   if(has(/ day before yesterday /))put(day(-2));else if(has(/ yesterday | last night | last evening /))put(day(-1));
@@ -106,7 +106,7 @@ function when(w,now){
 const KIND={stand:'stand',stands:'stand',blind:'blind',blinds:'blind',chair:'chair',ladder:'stand'},FILL=set('the a an my our tree spot at by on of old set setup place box ladder popup pop up '+Object.keys(KIND).join(' '));
 const like=(a,b)=>{a=a.replace(/s$/,'');b=b.replace(/s$/,'');if(a===b)return true;if(Math.min(a.length,b.length)<5||Math.abs(a.length-b.length)>1)return false;
   let i=0,j=0,e=0;while(i<a.length&&j<b.length){if(a[i]===b[j]){i++;j++}else{if(++e>1)return false;if(a.length>b.length)i++;else if(b.length>a.length)j++;else{i++;j++}}}return e+(a.length-i)+(b.length-j)<=1};
-function place(w,spots){
+export function place(w,spots,loose){
   const hits=[];
   spots.forEach(p=>{
     const nw=words(p.name||''),key=nw.filter(x=>!FILL.has(x)&&!punct(x));
@@ -121,7 +121,7 @@ function place(w,spots){
       if(!key.length&&w[i-1]&&!/^(the|my|our|a|tree|ladder|box|up|same|in|at)$/.test(w[i-1]))continue; // "creek stand" is not the unnamed stand
       const lead=w.slice(Math.max(0,b-2),b+1).join(' ');
       const alone=(b<0||punct(w[b]))&&(!w[end+1]||punct(w[end+1]));
-      const strong=!!kind||alone||/\b(sat|sit|sitting|hunted|hunting|hunt|hit|went)\b/.test(lead)&&!/\b(saw|came|coming|from|toward|towards)$/.test(lead)||/\b(at|in|to|on|by)$/.test(lead)&&!/\b(saw|came|coming|ran|crossed|walked|went|go|down|shot|deer|does?|bucks?|over|headed|back|cross|crossing)\b/.test(lead);
+      const strong=!!kind||alone||loose&&(b<0||punct(w[b]))&&got===key.length||/\b(sat|sit|sitting|hunted|hunting|hunt|hit|went)\b/.test(lead)&&!/\b(saw|came|coming|from|toward|towards)$/.test(lead)||/\b(at|in|to|on|by)$/.test(lead)&&!/\b(saw|came|coming|ran|crossed|walked|went|go|down|shot|deer|does?|bucks?|over|headed|back|cross|crossing)\b/.test(lead);
       if(!strong)continue;
       if(kind&&p.type&&kind!==p.type&&!nw.some(x=>KIND[x]===kind)){hits.push({p,bad:1});continue}
       hits.push({p,full:key.length?got===key.length:true,n:got,exact:key.length?1:0});

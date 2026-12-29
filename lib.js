@@ -164,9 +164,9 @@ export function cleanBackup(j){
   const str=(v,n)=>String(v??'').slice(0,n),num=v=>Number.isFinite(+v)?+v:0,some=v=>v==null?null:num(v),ok=(a,b)=>Math.abs(a)<=90&&Math.abs(b)<=180;
   const arr=v=>Array.isArray(v)?v:[],day=v=>/^\d{4}-\d\d-\d\d$/.test(v)?v:null;
   return {
-    pins:arr(j.pins).filter(p=>ok(+p.lat,+p.lng)).map(p=>({id:str(p.id,40),type:str(p.type,20),name:str(p.name,60),notes:str(p.notes,2000),lat:+p.lat,lng:+p.lng,deer:arr(p.deer).filter(d=>DIRS.includes(d))})),
+    pins:arr(j.pins).filter(p=>ok(+p.lat,+p.lng)).map(p=>({id:str(p.id,40),type:str(p.type,20),name:str(p.name,60),notes:str(p.notes,2000),lat:+p.lat,lng:+p.lng,deer:arr(p.deer).filter(d=>DIRS.includes(d)),...(p.g==='duck'?{g:'duck',face:arr(p.face).filter(d=>DIRS.includes(d))}:{})})),
     shapes:arr(j.shapes).map(s=>({id:str(s.id,40),name:str(s.name,60),kind:s.kind==='line'?'line':'land',pts:arr(s.pts).filter(q=>Array.isArray(q)&&ok(+q[0],+q[1])).map(q=>[+q[0],+q[1]])})).filter(s=>s.pts.length>1),
-    log:arr(j.log).filter(e=>day(e.date)).map(e=>({id:str(e.id,40),pin:str(e.pin,40),spot:str(e.spot,60),date:e.date,when:e.when==='pm'?'pm':'am',does:some(e.does),bucks:some(e.bucks),other:some(e.other),took:!!e.took,notes:str(e.notes,2000),wx:e.wx?{dir:num(e.wx.dir),mph:num(e.wx.mph),f:num(e.wx.f)}:null,stir:e.stir==null?null:num(e.stir)}))
+    log:arr(j.log).filter(e=>day(e.date)).map(e=>e.g==='duck'?{id:str(e.id,40),g:'duck',pin:str(e.pin,40),spot:str(e.spot,60),date:e.date,when:e.when==='pm'?'pm':'am',birds:e.birds&&typeof e.birds==='object'?Object.fromEntries(Object.entries(e.birds).filter(([k,n])=>/^[a-zA-Z]{2,6}$/.test(k)&&Number.isInteger(n)&&n>0&&n<1000)):null,seen:some(e.seen),notes:str(e.notes,2000),wx:e.wx?{dir:num(e.wx.dir),mph:num(e.wx.mph),f:num(e.wx.f)}:null,fly:some(e.fly)}:({id:str(e.id,40),pin:str(e.pin,40),spot:str(e.spot,60),date:e.date,when:e.when==='pm'?'pm':'am',does:some(e.does),bucks:some(e.bucks),other:some(e.other),took:!!e.took,notes:str(e.notes,2000),wx:e.wx?{dir:num(e.wx.dir),mph:num(e.wx.mph),f:num(e.wx.f)}:null,stir:e.stir==null?null:num(e.stir)}))
   };
 }
 

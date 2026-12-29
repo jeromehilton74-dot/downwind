@@ -95,3 +95,10 @@ html.red #app,html.red #sheet-in,html.red #toast{filter:grayscale(1) brightness(
 #busy{position:absolute;left:10px;top:calc(var(--sat) + 14px);z-index:2;background:rgba(27,33,26,.9);border-radius:10px;padding:8px 12px;font-size:14px}
 
 #upd{background:var(--hot);color:#1b120a;font-weight:700;min-height:48px;width:100%;border-radius:0}#upd[hidden]{display:none}
+/* deer or ducks */
+.mode{display:inline-flex;background:rgba(27,33,26,.92);border-radius:12px;padding:3px;margin-bottom:12px}.mode button{min-height:40px;min-width:68px;padding:0 14px;border-radius:9px;font-weight:600;color:var(--dim)}.mode button[aria-pressed=true]{background:var(--ink);color:#1b211a}
+.view>.mode{background:var(--panel)}.now .mode button{color:#e9e4d6}.now .mode button[aria-pressed=true]{color:#1b211a}
+#modebar{position:absolute;left:10px;top:calc(var(--sat) + 10px);z-index:2}#modebar .mode{margin:0}#busy{top:calc(var(--sat) + 66px)}
+.bird{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 0;border-bottom:1px solid var(--line)}#l-add{margin-top:10px}
+.sea b.in{padding-left:16px;font-weight:500}.opt small{font-weight:400;font-size:14px}.opt{gap:12px;padding:6px 0}
+#toast{z-index:31}
