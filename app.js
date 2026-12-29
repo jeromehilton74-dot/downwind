@@ -292,7 +292,7 @@ function drawSits(){
       for(const k of ['am','pm']){
         if(w[k][1]<now)continue;const hs=X.hoursIn(S.wx.h,...w[k]);if(hs.length<2)continue;
         const rk=X.rankStands(hs,st),r=X.rateSit(hs,rk),best=rk.filter(q=>q.level!=='bad').slice(0,2),stv=X.stirOver(...w[k],...ll,S.wx.h),clash=rk.length&&!best.length&&stv>=55;
-        rows+=`<button class="sit" data-day="${i}" data-w="${k}"><em>${k==='am'?'AM':'PM'}<small class="${r.level}">${LV[r.level]}</small></em>${arrow(r.dir)}<div><p><b>${X.dirName(r.dir)} ${Math.round(r.mph)} mph</b>, ${Math.round(r.f0)}° to ${Math.round(r.f1)}°</p>${best.length?`<p>Best: ${best.map(q=>esc(pname(q.s))).join(', then ')}</p>`:''}${clash?'<p class="bad">Deer should be moving, but the wind is wrong for every spot.</p>':''}${r.why.length?`<p class="dim sm">${esc(r.why.join(', '))}</p>`:''}</div></button>`;
+        rows+=`<button class="sit" data-day="${i}" data-w="${k}"><em>${k==='am'?'AM':'PM'}<small class="${r.level}">${LV[r.level]}</small></em>${arrow(r.dir)}<div><p><b>${X.dirName(r.dir)} ${Math.round(r.mph)} mph</b>, ${Math.round(r.f0)}° to ${Math.round(r.f1)}°</p>${best.length?`<p>Best: ${best.map(q=>esc(pname(q.s))).join(', then ')}</p>`:''}${clash?'<p class="bad">Deer should be moving, but the wind is wrong for every spot.</p>':''}${(w=>w.length?`<p class="dim sm">${esc(w.join(', '))}</p>`:'')(clash?r.why.filter(x=>!x.startsWith('wrong wind')):r.why)}</div></button>`;
       }
       if(w.s.last>now)h+=`<div class="day"><h3>${i===0?'Today':i===1?'Tomorrow':wd(day)}<span>Sun ${tm(w.s.rise)} to ${tm(w.s.set)}</span></h3>${strip(i,day,ll)}${rows}</div>`;
     }
