@@ -1,5 +1,6 @@
 import * as X from './lib.js';
 import {hear} from './hear.js';
+const VER=6; // same number as V in sw.js
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt()};`);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -420,8 +421,9 @@ function drawMore(){
   <h2>Your land</h2><p>Have a file with your land lines in it? Add it here. It only adds lines.</p><div class="row"><button class="btn hot" id="ld-open">Add a land file</button></div>
   <h2>Your data</h2><p>Your pins, land and log are only on this phone. Nobody else can see them, and nobody can get them back if the phone is lost, so save a copy now and then.</p><div class="row"><button class="btn" id="bk-out">Back up</button><label class="btn" for="bk-in" style="margin:0">Restore a backup</label><input id="bk-in" type="file" accept=".json,application/json" hidden></div>
   <p class="dim sm" id="room"></p>
+  <h2>App</h2><p>Version ${VER}. Updates keep your pins, land, log and saved maps.</p><div class="row"><button class="btn" id="ver-go">${newer?'Update now':'Check for update'}</button></div>
   <p class="dim sm">Maps: USGS and USDA. Property lines: Oklahoma's OKMaps, from county tax maps. Survey grid: Bureau of Land Management. Forecast: National Weather Service. Asking them for a map or forecast shows them the area you're looking at, never your pins.</p>`;
-  $('#ld-open').onclick=landSheet;$('#bk-out').onclick=backup;$('#bk-in').onchange=e=>e.target.files[0]&&restore(e.target.files[0]);
+  $('#ver-go').onclick=()=>newer?saving?toast('Still saving a map. Try again when it finishes.'):location.reload():checkNow();$('#ld-open').onclick=landSheet;$('#bk-out').onclick=backup;$('#bk-in').onchange=e=>e.target.files[0]&&restore(e.target.files[0]);
   navigator.storage?.estimate?.().then(q=>{if($('#room'))$('#room').textContent=`Saved maps and data use ${Math.round((q.usage||0)/1e6)} MB on this phone.`}).catch(()=>{});
 }
 async function backup(){
@@ -460,4 +462,25 @@ drawLayers();drawPins();drawShapes();setWind();loadWx();
 setInterval(()=>{setWind();if($('#v-sits').classList.contains('on'))drawSits()},6e4);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){setWind();loadWx()}});
 if(!home&&/iPhone|iPad/.test(navigator.userAgent))sheet('Put Downwind on your Home Screen',`<p>Do this before you add pins. The Home Screen app keeps its own data, so pins you add here in Safari won't show there.</p><p>1. Tap <b>Share</b> in Safari.</p><p>2. Tap <b>Add to Home Screen</b>, then <b>Add</b>.</p><p>3. Open <b>Downwind</b> from your Home Screen.</p><div class="row"><button class="btn" data-close>Just look around</button></div>`);
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+/* updates: a new version downloads by itself; this only offers the reload, and never while they're in the middle of something */
+let reg=null,newer=false,looked=0;
+const busy=()=>saving||tracing||aiming||!$('#sheet').hidden||!!document.activeElement?.closest?.('input,textarea,select');
+function updBar(){const b=$('#upd'),hide=!newer||busy();if(b.hidden!==hide){b.hidden=hide;map.invalidateSize()}}
+const askVer=()=>navigator.serviceWorker?.controller?.postMessage('version');
+async function look(){if(!reg||!navigator.onLine)return false;looked=Date.now();await reg.update();const w=reg.installing||reg.waiting;if(!w)return true;
+  await new Promise(ok=>{const t=setTimeout(ok,30000),f=()=>{if(w.state==='activated'||w.state==='redundant'){clearTimeout(t);ok()}};w.addEventListener('statechange',f);f()});if(w.state!=='activated')throw Error('not in yet');newer=true;updBar();return true}
+$('#upd').onclick=()=>{if(busy())return updBar();location.reload()};
+async function checkNow(){
+  const b=$('#ver-go');b.disabled=true;b.textContent='Checking';let t;
+  try{const ok=await look();t=newer?null:ok?'You have the newest version.':navigator.onLine?'Updates are not available in this browser.':'You need signal to check.'}catch{t='Could not check. Try again with better signal.'}
+  if(!$('#ver-go'))return;$('#ver-go').disabled=false;
+  if(newer){$('#ver-go').textContent='Update now';$('#ver-go').onclick=()=>saving?toast('Still saving a map. Try again when it finishes.'):location.reload()}else{$('#ver-go').textContent='Check for update';toast(t)}
+}
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.addEventListener('message',e=>{if(e.data?.version&&e.data.version!==VER){newer=true;updBar()}});
+  navigator.serviceWorker.addEventListener('controllerchange',askVer);
+  navigator.serviceWorker.register('sw.js').then(r=>{reg=r;askVer();look().catch(()=>{})}).catch(()=>{});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){askVer();if(Date.now()-looked>6e4)look().catch(()=>{})}});
+  setInterval(()=>{if(newer)updBar()},700);
+}
