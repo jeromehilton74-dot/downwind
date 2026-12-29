@@ -59,15 +59,18 @@ const Kept=L.GridLayer.extend({
     const i=document.createElement('img'),k=this.options.k,key=`${k}/${c.z}/${c.x}/${c.y}`,stop=new AbortController();
     i.alt='';i.stop=stop;
     const show=b=>{const u=URL.createObjectURL(b);i.onload=()=>{URL.revokeObjectURL(u);done(null,i)};i.onerror=()=>{URL.revokeObjectURL(u);done(Error('bad tile'),i)};i.src=u};
-    get(key,'tiles').catch(()=>null).then(b=>b?show(b):getTile(k,c.z,c.x,c.y,stop.signal).then(show)).catch(e=>done(e,i));
+    const pull=()=>getTile(k,c.z,c.x,c.y,stop.signal);
+    get(key,'tiles').catch(()=>null).then(b=>b||pull().catch(e=>{if(stop.signal.aborted)throw e;return new Promise(r=>setTimeout(r,2500)).then(()=>{if(stop.signal.aborted)throw e;return pull()})})).then(show).catch(e=>done(e,i));
     return i;
   }});
 const lay=(k,o)=>{const l=new Kept({k,maxZoom:20,maxNativeZoom:16,attribution:'USGS, USDA',...o});l.on('tileunload',e=>e.tile.stop?.abort());return l};
 const LY={air:lay('air',{zIndex:1}),topo:lay('topo',{zIndex:1}),close:lay('close',{zIndex:2,minZoom:17,minNativeZoom:16}),contours:lay('contours',{zIndex:3,minZoom:14}),creeks:lay('creeks',{zIndex:4,minZoom:12})};
+LY.close.on('loading',()=>{$('#busy').hidden=false}).on('load',()=>{$('#busy').hidden=true});
 const G={lines:L.layerGroup(),shapes:L.layerGroup().addTo(map),scent:L.layerGroup().addTo(map),pins:L.layerGroup().addTo(map),me:L.layerGroup().addTo(map),trace:L.layerGroup().addTo(map)};
+map.on('zoomend',()=>{if(map.getZoom()<17)$('#busy').hidden=true});
 const flip=(l,on)=>{if(on&&!map.hasLayer(l))map.addLayer(l);if(!on&&map.hasLayer(l))map.removeLayer(l)};
 function drawLayers(){
-  const s=S.set;flip(LY.air,s.base==='air');flip(LY.close,s.base==='air');flip(LY.topo,s.base==='topo');
+  const s=S.set;flip(LY.air,s.base==='air');flip(LY.close,s.base==='air');flip(LY.topo,s.base==='topo');if(s.base!=='air')$('#busy').hidden=true;
   flip(LY.contours,s.contours&&s.base==='air');flip(LY.creeks,s.creeks&&s.base==='air');flip(G.lines,s.lines);flip(G.scent,s.scent);
   document.documentElement.classList.toggle('red',s.red);drawLines();
 }
@@ -148,16 +151,20 @@ function pinSheet(p){
 let aiming=false;
 const setAim=v=>{aiming=v;$('#aim').hidden=!v;$('#b-add').lastChild.textContent=v?'Drop it here':'Add pin'};
 $('#b-add').onclick=()=>{if(!aiming){setAim(true);toast('Move the map until the ring is on the spot.');return}const c=map.getCenter();setAim(false);$('#toast').hidden=true;pinSheet({id:uid(),type:'stand',name:'',notes:'',lat:c.lat,lng:c.lng,deer:[]})};
+let tapT;map.on('dblclick',()=>clearTimeout(tapT));
 map.on('click',e=>{
+  clearTimeout(tapT);if(!tracing&&!aiming){tapT=setTimeout(()=>spotSheet(e),260);return}
   if(tracing){trace.push([e.latlng.lat,e.latlng.lng]);drawTrace();return}
-  if(aiming){map.panTo(e.latlng);return}
+  map.panTo(e.latlng);
+});
+function spotSheet(e){
   const s=[...secs.values()].find(s=>inside(e.latlng,s.pts)),tw=s&&X.township(s.pl);
   sheet('This spot',`${tw?`<p>Section <b>${esc(s.n)}</b>, Township <b>${tw.t}</b>, Range <b>${tw.r}</b></p><label for="sp-co">County</label><input id="sp-co" type="text" maxlength="30" autocapitalize="words" value="${esc(S.set.county||'')}"><p class="dim sm">To see who owns it, open the county assessor's search, pick <b>S-T-R</b>, and enter those three.</p><div class="row"><a class="btn" id="sp-own" target="_blank" rel="noopener noreferrer">Owner search</a></div>`:'<p class="dim">Zoom in with section lines turned on to get the section, township and range for an owner search.</p>'}
   ${here?`<p>${X.feetText(X.dist(here,[e.latlng.lat,e.latlng.lng]))} from you</p>`:''}<div class="row"><button class="btn hot" id="sp-pin">Drop a pin here</button></div>`);
   if($('#sp-own')){const co=$('#sp-co'),go=$('#sp-own'),fix=()=>{const c=co.value.trim().replace(/\s+county$/i,'').replace(/[^A-Za-z ]/g,'');if(c)go.href='https://www.actdatascout.com/RealProperty/Oklahoma/'+encodeURIComponent(c);else go.removeAttribute('href');return c};
     fix();co.oninput=fix;co.onchange=()=>{S.set.county=fix();save('set')};go.onclick=()=>{if(!fix())toast('Type your county first.')}}
   $('#sp-pin').onclick=()=>pinSheet({id:uid(),type:'stand',name:'',notes:'',lat:e.latlng.lat,lng:e.latlng.lng,deer:[]});
-});
+}
 
 /* gps */
 let here=null,watch=null;
@@ -205,7 +212,9 @@ $('#b-save').onclick=()=>{
       let blob=null;try{if(await get(key,'tiles')){ok++;continue}for(let n=0;n<2&&!blob;n++)blob=await getTile(k,z,x,y,AbortSignal.timeout(45000)).catch(()=>null)}catch{}
       if(!blob)bad++;else try{await put(key,blob,'tiles');ok++}catch{full=true}
       const o=$('#sv-out'),r=$('#sv-bar');if(o){o.textContent=`${ok} of ${w.length} saved${bad?`, ${bad} missed`:''}`;r.style.width=(ok+bad)/w.length*100+'%'}}};
-    await Promise.all([step(),step(),step(),step()]);saving=false;
+    await Promise.all([step(),step(),step(),step()]);
+    const q=[];for(let x=X.z2x(b.getWest(),13);x<=X.z2x(b.getEast(),13);x++)for(let y=X.z2y(b.getNorth(),13);y<=X.z2y(b.getSouth(),13);y++)q.push(sections(x,y));
+    bad+=(await Promise.allSettled(q)).filter(z=>z.status==='rejected').length;saving=false;Object.values(LY).forEach(l=>map.hasLayer(l)&&l.redraw());
     const msg=full?'Your phone ran out of room for maps.':bad?`Saved ${ok}, missed ${bad}. Tap save again to fetch the rest.`:'Saved. This area works with no signal.';
     if($('#sv-out')){$('#sv-out').textContent=msg;$('#sv-go').textContent='Done';$('#sv-go').disabled=false;$('#sv-go').onclick=shut}else toast(msg,6000);
   };
