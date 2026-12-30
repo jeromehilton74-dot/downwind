@@ -1,6 +1,6 @@
-// Keeps the app itself on the phone so it opens with no signal. Map tiles are kept by app.js.
-const V='downwind-7';
-const FILES=['./','index.html','style.css','app.js','lib.js','hear.js','duck.js','manifest.webmanifest','vendor/leaflet.js','vendor/leaflet.css','vendor/suncalc.js','icons/icon-180.png','icons/icon-192.png'];
+// Keeps the app itself on the phone so it opens with no signal. Map tiles are kept by tiles.js.
+const V='downwind-8';
+const FILES=['./','index.html','style.css','app.js','backup.js','deer-log.js','deer-sits.js','duck-log.js','duck-rules.js','duck-sits.js','duck.js','gps.js','hear.js','land.js','layers.js','lib.js','map.js','offline.js','owners.js','pins.js','season.js','spots.js','store.js','survey.js','taps.js','tiles.js','trace.js','ui.js','update.js','weather.js','wind.js','manifest.webmanifest','vendor/leaflet.js','vendor/leaflet.css','vendor/suncalc.js','icons/icon-180.png','icons/icon-192.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V&&x.startsWith('downwind-')).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
