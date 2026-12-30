@@ -5,6 +5,7 @@ import {$,arrow,day0,esc,hr,sheet,spanX,tm,wd} from './ui.js';
 import {S} from './store.js';
 import {modeSw,pname,spots} from './spots.js';
 import {loadWx,windows,wxPoint} from './weather.js';
+import {skyTop} from './sky.js';
 
 const near10=v=>v>=6.5?'good':v>=4.5?'mid':'dim';
 const setup=(dir,mph)=>mph<4?'Light wind, so ducks can come from any side.':`Set up on the ${X.dirName(dir)} side with the wind at your back. Ducks should come from the ${X.dirName(D.fromSide(dir))}.`;
@@ -14,7 +15,7 @@ export function drawDucks(){
   const v=$('#v-sits'),ll=wxPoint().map(Number),z=D.zoneAt(...ll),now=new Date(),mins=t=>{const m=Math.max(0,Math.round((t-now)/6e4));return m>=60?`${Math.floor(m/60)} h ${m%60} min`:`${m} min`};
   let i=0,s=null;for(;i<60;i++){const q=D.duckSeason(day0(i),z).state;if(q==='over'){i=60;break}const l=D.duckLight(day0(i),...ll);if(q!=='closed'&&l.last>now){s=l;break}}
   const lit=s&&i===0&&now>=s.first,st=spots(),set=st.filter(p=>p.face?.length);
-  let h=`<div class="now">${modeSw()}<h1>${!s?'Duck season is closed':lit?`Shooting hours end ${tm(s.last)}`:`Shooting hours start ${tm(s.first)}`}</h1><p>${!s?'The dates I have are on the Season tab':lit?mins(s.last)+' left today':i===0?`In ${mins(s.first)}`:i===1?`Tomorrow, in ${mins(s.first)}`:`${wd(day0(i))}, the next open day`}</p>${lit?`<div class="bar"><b style="width:${(now-s.first)/(s.last-s.first)*100}%"></b></div>`:''}</div>`;
+  let h=skyTop({now,s:i===0?s:null,ducks:true,sw:modeSw(),word:!s?'Duck season is closed':lit?'Shooting hours end':'Shooting hours start',time:s&&(lit?s.last:s.first),sub:!s?'The dates I have are on the Season tab':lit?mins(s.last)+' left today':i===0?`In ${mins(s.first)}`:i===1?`Tomorrow, in ${mins(s.first)}`:`${wd(day0(i))}, the next open day`});
   if(!st.length)h+='<div class="tip">Add your ponds, sloughs and blinds on the map. Each hunt below then says which spot fits the wind.</div>';
   else if(set.length<st.length)h+=`<div class="tip">${st.length-set.length} of your ${st.length} duck spots still ${st.length-set.length===1?'needs':'need'} the way your water or decoys lie. Tap the pin on the map to add it.</div>`;
   h+='<div class="key"><p><i class="kb"></i><span><b>Flight</b>, the bars: how busy the sky could be. It\'s an estimate.</span></p></div>';

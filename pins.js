@@ -21,7 +21,7 @@ export function drawPins(){
 }
 export function pinSheet(p){
   const fresh=!S.pins.includes(p),dk=isD(p),way=dk?'face':'deer',d={...p,deer:[...(p.deer||[])],...(dk?{face:[...(p.face||[])]}:{})};
-  const fd=dk&&S.pins.filter(q=>!isD(q)&&q.type==='feeder').map(q=>X.dist([q.lat,q.lng],[p.lat,p.lng])).sort((a,b)=>a-b)[0];
+  const fd=dk?S.pins.filter(q=>!isD(q)&&q.type==='feeder').map(q=>X.dist([q.lat,q.lng],[p.lat,p.lng])).sort((a,b)=>a-b)[0]:undefined; // meters to the nearest feeder, for duck spots only
   const near=live.here&&!fresh?`<p class="dim">${X.feetText(X.dist(live.here,[p.lat,p.lng]))} from you</p>`:'';
   const draw=()=>{
     sheet(fresh?'New pin':esc(pname(p)),`${near}${fd<1610?`<div class="tip" style="background:var(--bg)"><b class="mid">Your feeder is ${X.feetText(fd)} away.</b><br>Ducks can't be hunted over bait, and a spot still counts as baited for 10 days after the last grain is gone. How far is far enough isn't a set number, so ask a game warden about this one.</div>`:''}<div class="types">${Object.entries(dk?TD:T).map(([k,t])=>`<button data-t="${k}" class="${d.type===k?'on':''}" style="--c:${t[1]}">${ic(t)}${t[0]}</button>`).join('')}</div>

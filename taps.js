@@ -9,6 +9,7 @@ import {pinSheet} from './pins.js';
 import {drawTrace} from './trace.js';
 
 $('#b-add').onclick=()=>{if(!live.aiming){setAim(true);toast('Move the map until the ring is on the spot.');return}const c=map.getCenter();setAim(false);$('#toast').hidden=true;pinSheet(newPin(c))};
+$('#b-cancel').onclick=()=>{setAim(false);$('#toast').hidden=true};
 let tapT;
 map.on('dblclick',()=>clearTimeout(tapT));
 map.on('click',e=>{

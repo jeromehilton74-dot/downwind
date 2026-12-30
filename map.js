@@ -10,4 +10,4 @@ LY.close.on('loading',()=>{$('#busy').hidden=live.saving}).on('load',()=>{$('#bu
 export const G={lines:L.layerGroup(),quarters:L.layerGroup().addTo(map),owners:L.layerGroup(),shapes:L.layerGroup().addTo(map),scent:L.layerGroup().addTo(map),pins:L.layerGroup().addTo(map),me:L.layerGroup().addTo(map),trace:L.layerGroup().addTo(map)};
 map.on('zoomend',()=>{if(map.getZoom()<17)$('#busy').hidden=true});
 export const flip=(l,on)=>{if(on&&!map.hasLayer(l))map.addLayer(l);if(!on&&map.hasLayer(l))map.removeLayer(l)};
-export const setAim=v=>{live.aiming=v;$('#aim').hidden=!v;$('#b-add').lastChild.textContent=v?'Drop it here':'Add pin'};
+export const setAim=v=>{live.aiming=v;$('#aim').hidden=$('#b-cancel').hidden=!v;$('#b-add').lastChild.textContent=v?'Drop it here':'Add pin'};

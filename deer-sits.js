@@ -4,6 +4,7 @@ import {$,arrow,esc,hr,sheet,tm,wd} from './ui.js';
 import {S} from './store.js';
 import {modeSw,pname,spots} from './spots.js';
 import {loadWx,windows,wxPoint} from './weather.js';
+import {skyTop} from './sky.js';
 
 const LV={good:'Good',mid:'Fair',bad:'Poor'};
 const span=(a,b)=>{const f=t=>{const d=new Date(Math.round(t/18e5)*18e5);return d.toLocaleTimeString([],d.getMinutes()?{hour:'numeric',minute:'2-digit'}:{hour:'numeric'})},p=f(a),q=f(b);return p.slice(-2)===q.slice(-2)?p.replace(/\s?[AP]M$/i,'')+' to '+q:p+' to '+q};
@@ -26,7 +27,7 @@ export function drawDeer(){
   const v=$('#v-sits'),ll=wxPoint().map(Number),now=new Date(),w0=windows(now,ll);
   const lit=now>=w0.s.first&&now<=w0.s.last,mins=t=>{const m=Math.max(0,Math.round((t-now)/6e4));return m>=60?`${Math.floor(m/60)} h ${m%60} min`:`${m} min`};
   const tom=X.sunFor(new Date(now.getFullYear(),now.getMonth(),now.getDate()+1),...ll);
-  let h=`<div class="now">${modeSw()}<h1>${lit?`Legal light ends ${tm(w0.s.last)}`:now<w0.s.first?`Legal light starts ${tm(w0.s.first)}`:`Legal light starts ${tm(tom.first)}`}</h1><p>${lit?mins(w0.s.last)+' left today':now<w0.s.first?`In ${mins(w0.s.first)}`:`Tomorrow, in ${mins(tom.first)}`}</p>${lit?`<div class="bar"><b style="width:${(now-w0.s.first)/(w0.s.last-w0.s.first)*100}%"></b></div>`:''}</div>`;
+  let h=skyTop({now,s:w0.s,ducks:false,sw:modeSw(),word:lit?'Legal light ends':'Legal light starts',time:lit?w0.s.last:now<w0.s.first?w0.s.first:tom.first,sub:lit?mins(w0.s.last)+' left today':now<w0.s.first?`In ${mins(w0.s.first)}`:`Tomorrow, in ${mins(tom.first)}`});
   const st=spots(),set=st.filter(s=>s.deer?.length);
   if(!st.length)h+=`<div class="tip">Add your stands and blinds on the map, and say which way the deer come from. Then each sit below names the best spot for the wind.</div>`;
   else if(set.length<st.length)h+=`<div class="tip">${st.length-set.length} of your ${st.length} spots still ${st.length-set.length===1?'needs':'need'} the direction deer come from. Tap the pin on the map to add it.</div>`;
